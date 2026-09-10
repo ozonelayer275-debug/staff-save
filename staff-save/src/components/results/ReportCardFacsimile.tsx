@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import type { ReportCardData } from './reportCardTypes'
 import { REPORT_TEAL, TERM_ORDINALS } from './reportCardConstants'
 import SubjectTable from './SubjectTable'
@@ -9,12 +9,37 @@ import StudentPhoto from './StudentPhoto'
 const infoCell: React.CSSProperties = { border: '1px solid #d6d3d1', padding: '4px 8px', fontSize: '9px' }
 const infoLabel: React.CSSProperties = { color: '#57534e', fontWeight: 600, marginRight: '4px' }
 
+// A4 at 96dpi (the CSS-pixel reference Puppeteer's page.pdf({format:'A4'})
+// uses). Subject count varies wildly by level (KG2 has 3 subjects, SS has
+// 17), so a fixed layout can't guarantee one page for every class — instead
+// this measures the actual rendered content height and scales the whole
+// sheet down just enough to fit exactly one page when it would otherwise
+// overflow. Content that already fits renders at 1:1, unscaled.
+const A4_HEIGHT_PX = 1122.5
+
 export default function ReportCardFacsimile({ data }: { data: ReportCardData }) {
   const [logoFailed, setLogoFailed] = useState(false)
+  const contentRef = useRef<HTMLDivElement>(null)
+  const [scale, setScale] = useState(1)
   const s = data.summary
 
+  useLayoutEffect(() => {
+    const el = contentRef.current
+    if (!el) return
+    const naturalHeight = el.scrollHeight
+    setScale(naturalHeight > A4_HEIGHT_PX ? A4_HEIGHT_PX / naturalHeight : 1)
+  }, [data])
+
   return (
-    <div style={{ fontFamily: 'Inter, system-ui, sans-serif', color: '#1c1917', background: '#fff', width: '210mm', minHeight: '297mm', padding: '10mm', boxSizing: 'border-box' }}>
+    <div style={{ width: '210mm', height: '297mm', overflow: 'hidden', background: '#fff' }}>
+    <div
+      ref={contentRef}
+      style={{
+        fontFamily: 'Inter, system-ui, sans-serif', color: '#1c1917', background: '#fff',
+        width: '210mm', padding: '10mm', boxSizing: 'border-box',
+        transform: `scale(${scale})`, transformOrigin: 'top left',
+      }}
+    >
       {/* Letterhead */}
       <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', borderBottom: `2px solid ${REPORT_TEAL}`, paddingBottom: '8px', marginBottom: '8px' }}>
         <div style={{ display: 'flex', gap: '10px' }}>
@@ -119,6 +144,7 @@ export default function ReportCardFacsimile({ data }: { data: ReportCardData }) 
           <ReportRow label="Principal's report" value={data.reports.principal} />
         </tbody>
       </table>
+    </div>
     </div>
   )
 }
