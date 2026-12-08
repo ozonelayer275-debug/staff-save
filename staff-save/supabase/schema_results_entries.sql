@@ -27,7 +27,6 @@ create table if not exists public.results_entries (
   class_average       numeric(5,2),                       -- server-computed cohort stat
   highest_in_class    numeric(5,2),                       -- server-computed cohort stat
   lowest_in_class     numeric(5,2),                       -- server-computed cohort stat
-  subject_position    smallint,                           -- server-computed cohort stat
   status              text not null default 'draft' check (status in ('draft','submitted','approved')),
   entered_by          uuid references public.staff(id), -- nullable: admin may not have a linked staff profile
   edit_history        jsonb not null default '[]'::jsonb,
@@ -55,8 +54,6 @@ create table if not exists public.results_report_cards (
   attendance_absent            smallint not null default 0,
   overall_total                numeric(7,2),
   overall_average               numeric(5,2),
-  position_in_class            smallint,
-  position_in_section          smallint,
   class_size                   smallint,
   section_size                 smallint,
   section_average               numeric(5,2),
@@ -283,7 +280,7 @@ begin
 end;
 $$;
 
--- Layer B(i): class-cohort stats for one subject/term/class, scoped to the
+-- Layer B(i): class-cohort statistics for one subject/term/class, scoped to the
 -- PINNED class_id (the roster as it stood for that term). Only counts
 -- non-draft rows, so an incomplete classmate's draft never skews the average —
 -- cohort numbers naturally settle as more of the class submits.
@@ -294,8 +291,7 @@ returns void language sql security definer set search_path = public as $$
     select id, total,
            avg(total) over () as avg_total,
            max(total) over () as max_total,
-           min(total) over () as min_total,
-           rank() over (order by total desc) as pos
+           min(total) over () as min_total
     from public.results_entries
     where class_id = p_class_id and subject_id = p_subject_id
       and academic_session = p_academic_session and term = p_term
@@ -304,14 +300,13 @@ returns void language sql security definer set search_path = public as $$
   update public.results_entries re
   set class_average = round(cohort.avg_total, 2),
       highest_in_class = cohort.max_total,
-      lowest_in_class = cohort.min_total,
-      subject_position = cohort.pos
+      lowest_in_class = cohort.min_total
   from cohort where re.id = cohort.id;
 $$;
 
 -- Layer B(ii): report-card rollups for one student/session/term — sums that
--- student's results_entries for the same class_id/session/term and ranks
--- across the class (and section, where results_classes.section is set).
+-- student's results_entries for the same class_id/session/term and refreshes
+-- non-ranking class and section summary statistics.
 create or replace function public.results_recompute_report_card_for(
   p_student_id uuid, p_academic_session text, p_term text)
 returns void language plpgsql security definer set search_path = public as $$
@@ -357,39 +352,39 @@ begin
         overall_average = round(v_avg, 2)
     where student_id = p_student_id and academic_session = p_academic_session and term = p_term;
 
-  -- Class-wide position, computed from every student's overall_average in the same class/session/term
-  with ranked as (
-    select id, rank() over (order by overall_average desc nulls last) as pos, count(*) over () as n
-    from public.results_report_cards
-    where class_id = v_class_id and academic_session = p_academic_session and term = p_term
-      and status <> 'draft'
-  )
-  update public.results_report_cards rc
-  set position_in_class = ranked.pos,
-      class_size = ranked.n
-  from ranked where rc.id = ranked.id;
+  update public.results_report_cards
+    set class_size = (
+      select count(*) from public.results_report_cards
+      where class_id = v_class_id and academic_session = p_academic_session and term = p_term
+        and status <> 'draft'
+    )
+    where class_id = v_class_id and academic_session = p_academic_session and term = p_term;
 
-  -- Section-wide position/stats, only meaningful when the class has a section value
+  -- Section-wide statistics, only meaningful when the class has a section value
   if v_section is not null then
-    with section_ranked as (
-      select rc.id,
-             rank() over (order by rc.overall_average desc nulls last) as pos,
-             count(*) over () as n,
-             avg(rc.overall_average) over () as sec_avg,
-             max(rc.overall_average) over () as sec_max,
-             min(rc.overall_average) over () as sec_min
+    with section_stats as (
+      select count(*) as n,
+             avg(rc.overall_average) as sec_avg,
+             max(rc.overall_average) as sec_max,
+             min(rc.overall_average) as sec_min
+      from public.results_report_cards rc
+      join public.results_classes c on c.id = rc.class_id
+      where c.section = v_section and c.academic_session = p_academic_session
+        and rc.term = p_term and rc.status <> 'draft'
+    ), section_rows as (
+      select rc.id
       from public.results_report_cards rc
       join public.results_classes c on c.id = rc.class_id
       where c.section = v_section and c.academic_session = p_academic_session
         and rc.term = p_term and rc.status <> 'draft'
     )
     update public.results_report_cards rc
-    set position_in_section = section_ranked.pos,
-        section_size = section_ranked.n,
-        section_average = round(section_ranked.sec_avg, 2),
-        highest_average_in_section = section_ranked.sec_max,
-        lowest_average_in_section = section_ranked.sec_min
-    from section_ranked where rc.id = section_ranked.id;
+    set section_size = section_stats.n,
+        section_average = round(section_stats.sec_avg, 2),
+        highest_average_in_section = section_stats.sec_max,
+        lowest_average_in_section = section_stats.sec_min
+    from section_stats, section_rows
+    where rc.id = section_rows.id;
   end if;
 end;
 $$;
@@ -418,7 +413,7 @@ $$;
 -- `after insert or update`). This function's own helpers
 -- (results_recompute_cumulative_averages, results_recompute_subject_cohort)
 -- write back to results_entries' derived columns (cumulative_average,
--- class_average, highest_in_class, lowest_in_class, subject_position) — an
+-- class_average, highest_in_class, lowest_in_class) — an
 -- unrestricted `after update` trigger would re-fire itself on those writes,
 -- recompute again, write again, forever, until Postgres aborts with
 -- "stack depth limit exceeded". Restricting to the genuinely user-driven

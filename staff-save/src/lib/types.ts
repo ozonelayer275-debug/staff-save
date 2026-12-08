@@ -143,7 +143,6 @@ export interface ResultEntryRow {
   class_average: number | null
   highest_in_class: number | null
   lowest_in_class: number | null
-  subject_position: number | null
   status: ResultStatus
   entered_by: string
   edit_history: EditHistoryEntry[]
@@ -162,8 +161,6 @@ export interface ReportCardRow {
   attendance_absent: number
   overall_total: number | null
   overall_average: number | null
-  position_in_class: number | null
-  position_in_section: number | null
   class_size: number | null
   section_size: number | null
   section_average: number | null
@@ -243,7 +240,7 @@ export type Database = {
       }
       results_entries: {
         Row: ResultEntryRow
-        Insert: Omit<ResultEntryRow, 'id' | 'created_at' | 'updated_at' | 'total' | 'cumulative_average' | 'weighted_score' | 'grade' | 'remark' | 'class_average' | 'highest_in_class' | 'lowest_in_class' | 'subject_position'>
+        Insert: Omit<ResultEntryRow, 'id' | 'created_at' | 'updated_at' | 'total' | 'cumulative_average' | 'weighted_score' | 'grade' | 'remark' | 'class_average' | 'highest_in_class' | 'lowest_in_class'>
         Update: Partial<Omit<ResultEntryRow, 'id' | 'created_at' | 'updated_at'>>
       }
       results_report_cards: {

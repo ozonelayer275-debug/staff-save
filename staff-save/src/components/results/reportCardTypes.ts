@@ -8,7 +8,6 @@ export interface ReportCardSubjectRow {
   total: number
   grade: string | null
   remark: string | null
-  subjectPosition: number | null
   classAverage: number | null
   highestInClass: number | null
   lowestInClass: number | null
@@ -34,9 +33,7 @@ export interface ReportCardData {
     nextTermBegins: string | null
   }
   summary: {
-    positionInClass: number | null
     classSize: number | null
-    positionInSection: number | null
     sectionSize: number | null
     overallTotal: number | null
     overallAverage: number | null

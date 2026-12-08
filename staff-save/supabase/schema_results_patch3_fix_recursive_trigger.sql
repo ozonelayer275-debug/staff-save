@@ -5,8 +5,8 @@
 -- Root cause: results_entries_after_write fired on ANY update to
 -- results_entries. Its own helper functions (results_recompute_cumulative_averages,
 -- results_recompute_subject_cohort) write the derived columns
--- (cumulative_average, class_average, highest_in_class, lowest_in_class,
--- subject_position) back onto the same table — each of those writes
+-- (cumulative_average, class_average, highest_in_class, lowest_in_class)
+-- back onto the same table — each of those writes
 -- re-fired the same AFTER trigger, which recomputed and wrote again,
 -- infinitely, until Postgres aborted with "stack depth limit exceeded".
 --

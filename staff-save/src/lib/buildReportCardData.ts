@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { ClassRow, GradingScaleRow, ReportCardRow, ResultEntryRow, StudentRow, Term } from './types.js'
 import type { ReportCardData } from '../components/results/reportCardTypes.js'
+import { automaticHeadTeacherRemark, usesHeadTeacherReport } from './headTeacherRemarks.js'
 
 // Explicit .returns<T>() overrides throughout this file work around a
 // pre-existing gap in this project's hand-written Database type: the
@@ -59,7 +60,7 @@ export async function buildReportCardData(
       name: e.subjects?.name ?? '—',
       test1: e.test1, test2: e.test2, exam: e.exam, total: e.total,
       grade: e.grade, remark: e.remark,
-      subjectPosition: e.subject_position, classAverage: e.class_average,
+      classAverage: e.class_average,
       highestInClass: e.highest_in_class, lowestInClass: e.lowest_in_class,
       cumulativeAverage: e.cumulative_average, weightedScore: e.weighted_score,
     }))
@@ -82,9 +83,7 @@ export async function buildReportCardData(
       nextTermBegins: null,
     },
     summary: {
-      positionInClass: reportCard?.position_in_class ?? null,
       classSize: reportCard?.class_size ?? null,
-      positionInSection: reportCard?.position_in_section ?? null,
       sectionSize: reportCard?.section_size ?? null,
       overallTotal: reportCard?.overall_total ?? null,
       overallAverage: reportCard?.overall_average ?? null,
@@ -109,7 +108,8 @@ export async function buildReportCardData(
     reports: {
       adviser: reportCard?.adviser_report ?? null,
       formMaster: reportCard?.form_master_report ?? null,
-      principal: reportCard?.principal_report ?? null,
+      principal: reportCard?.principal_report
+        ?? (usesHeadTeacherReport(cls.name) ? automaticHeadTeacherRemark(reportCard?.overall_average ?? null) : null),
     },
   }
 }

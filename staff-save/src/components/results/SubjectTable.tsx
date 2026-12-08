@@ -32,7 +32,6 @@ function buildColumns(level: ResultLevel): Column[] {
       ...shared,
       { key: 'cumulative_average', label: 'CUMULATIVE AVERAGE', rotated: true, width: '7%', render: r => r.cumulativeAverage ?? '—' },
       { key: 'grade', label: 'GRADE', rotated: true, width: '5%', render: r => <strong>{r.grade ?? '—'}</strong> },
-      { key: 'subject_position', label: 'SUBJECT POSITION', rotated: true, width: '6%', render: r => ordinal(r.subjectPosition) },
       { key: 'class_average', label: 'CLASS AVERAGE', rotated: true, width: '6%', render: r => r.classAverage ?? '—' },
       { key: 'highest_in_class', label: 'HIGHEST IN CLASS', rotated: true, width: '6%', render: r => r.highestInClass ?? '—' },
       { key: 'lowest_in_class', label: 'LOWEST IN CLASS', rotated: true, width: '6%', render: r => r.lowestInClass ?? '—' },
@@ -44,20 +43,12 @@ function buildColumns(level: ResultLevel): Column[] {
     { key: 'subject', label: 'SUBJECT', rotated: false, width: '18%', render: r => r.name },
     ...shared,
     { key: 'grade', label: 'GRADE', rotated: true, width: '5%', render: r => <strong>{r.grade ?? '—'}</strong> },
-    { key: 'subject_position', label: 'SUBJECT POSITION', rotated: true, width: '6%', render: r => ordinal(r.subjectPosition) },
     { key: 'class_average', label: 'CLASS AVERAGE', rotated: true, width: '6%', render: r => r.classAverage ?? '—' },
     { key: 'weighted_score', label: 'WEIGHTED SCORE', rotated: true, width: '7%', render: r => r.weightedScore ?? '—' },
     { key: 'highest_in_subject', label: 'HIGHEST IN SUBJECT', rotated: true, width: '6%', render: r => r.highestInClass ?? '—' },
     { key: 'lowest_in_subject', label: 'LOWEST IN SUBJECT', rotated: true, width: '6%', render: r => r.lowestInClass ?? '—' },
     { key: 'remark', label: 'REMARK', rotated: false, width: '13%', render: r => <span style={{ color: remarkColor(r.remark) }}>{r.remark ?? '—'}</span> },
   ]
-}
-
-function ordinal(n: number | null) {
-  if (n == null) return '—'
-  const s = ['th', 'st', 'nd', 'rd']
-  const v = n % 100
-  return n + (s[(v - 20) % 10] || s[v] || s[0])
 }
 
 export default function SubjectTable({ level, subjects }: { level: ResultLevel; subjects: ReportCardSubjectRow[] }) {

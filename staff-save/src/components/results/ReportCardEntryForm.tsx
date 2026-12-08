@@ -6,6 +6,7 @@ import type { ReportCardRow, Term } from '@/lib/types'
 import { AFFECTIVE_TRAITS_MAIN, AFFECTIVE_TRAITS_SECONDARY, PSYCHOMOTOR_SKILLS } from './reportCardConstants'
 import ReportCardFacsimile from './ReportCardFacsimile'
 import StatusChip from './StatusChip'
+import { automaticHeadTeacherRemark, usesHeadTeacherReport } from '@/lib/headTeacherRemarks'
 
 export default function ReportCardEntryForm({ studentId, classId, academicSession, term, role }: {
   studentId: string; classId: string; academicSession: string; term: Term; role: 'staff' | 'admin'
@@ -51,19 +52,25 @@ export default function ReportCardEntryForm({ studentId, classId, academicSessio
     })
     setRatings((rc?.affective_traits as Record<string, number>) ?? {})
     setPsychomotor((rc?.psychomotor_skills as Record<string, number>) ?? {})
+    const data = await buildReportCardData(studentId, academicSession, term, supabase)
+    setPreview(data)
+    const autoHeadTeacherRemark = data && usesHeadTeacherReport(data.student.className)
+      ? automaticHeadTeacherRemark(data.summary.overallAverage)
+      : null
     setReports({
       adviser: rc?.adviser_report ?? '',
       formMaster: rc?.form_master_report ?? '',
-      principal: rc?.principal_report ?? '',
+      principal: rc?.principal_report ?? autoHeadTeacherRemark ?? '',
     })
-
-    const data = await buildReportCardData(studentId, academicSession, term, supabase)
-    setPreview(data)
     setLoading(false)
     hasLoadedOnceRef.current = true
   }
 
   const editable = role === 'admin' || !existing || existing.status === 'draft'
+  const usesHeadTeacher = usesHeadTeacherReport(preview?.student.className ?? '')
+  const suggestedHeadTeacherRemark = usesHeadTeacher
+    ? automaticHeadTeacherRemark(preview?.summary.overallAverage ?? null)
+    : null
 
   // Auto-save: any change to attendance/traits/psychomotor/reports schedules
   // a single debounced save (900ms after the last change) for the whole
@@ -216,7 +223,26 @@ export default function ReportCardEntryForm({ studentId, classId, academicSessio
           <p className="text-xs font-semibold text-stone-500 uppercase tracking-wide">Reports</p>
           <TextField label="Academic adviser's report" value={reports.adviser} onChange={v => { setReports(r => ({ ...r, adviser: v })); scheduleAutoSave() }} disabled={!editable} />
           <TextField label="Form master's report" value={reports.formMaster} onChange={v => { setReports(r => ({ ...r, formMaster: v })); scheduleAutoSave() }} disabled={!editable} />
-          <TextField label="Principal's report" value={reports.principal} onChange={v => { setReports(r => ({ ...r, principal: v })); scheduleAutoSave() }} disabled={!editable} />
+          <TextField
+            label={usesHeadTeacher ? "Head Teacher's report" : "Principal's report"}
+            value={reports.principal}
+            onChange={v => { setReports(r => ({ ...r, principal: v })); scheduleAutoSave() }}
+            disabled={!editable}
+          />
+          {usesHeadTeacher && suggestedHeadTeacherRemark && (
+            <div className="flex items-center justify-between gap-3 rounded-lg bg-brand-50 px-3 py-2 text-xs text-brand-800">
+              <span>Automatic remark: {suggestedHeadTeacherRemark}</span>
+              {editable && (
+                <button
+                  type="button"
+                  onClick={() => { setReports(r => ({ ...r, principal: suggestedHeadTeacherRemark })); scheduleAutoSave() }}
+                  className="shrink-0 font-semibold text-brand-700 hover:text-brand-900"
+                >
+                  Use automatic remark
+                </button>
+              )}
+            </div>
+          )}
         </div>
 
         {error && <p className="text-red-500 text-sm">{error}</p>}

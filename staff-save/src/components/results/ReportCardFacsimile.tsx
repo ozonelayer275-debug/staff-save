@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import type { ReportCardData } from './reportCardTypes'
 import { REPORT_TEAL, TERM_ORDINALS } from './reportCardConstants'
+import { usesHeadTeacherReport } from '@/lib/headTeacherRemarks'
 import SubjectTable from './SubjectTable'
 import AffectivePsychomotorFooter from './AffectivePsychomotorFooter'
 import GradingScaleLegend from './GradingScaleLegend'
@@ -94,31 +95,26 @@ export default function ReportCardFacsimile({ data }: { data: ReportCardData }) 
       <table style={{ width: '100%', borderCollapse: 'collapse', marginBottom: '10px' }}>
         <tbody>
           <tr>
-            <td style={infoCell}><span style={infoLabel}>Position in entire class</span>{s.positionInClass ?? '—'}</td>
             <td style={infoCell}><span style={infoLabel}>No. of students in class</span>{s.classSize ?? '—'}</td>
             <td style={infoCell}><span style={infoLabel}>No. of days school opened</span>{s.daysOpened}</td>
-          </tr>
-          <tr>
-            <td style={infoCell}><span style={infoLabel}>Position in class section</span>{s.positionInSection ?? '—'}</td>
-            <td style={infoCell}><span style={infoLabel}>No. of students in class section</span>{s.sectionSize ?? '—'}</td>
             <td style={infoCell}><span style={infoLabel}>No. of days present</span>{s.daysPresent}</td>
           </tr>
           <tr>
-            <td style={infoCell}><span style={infoLabel}>Overall total score</span>{s.overallTotal ?? '—'}</td>
-            <td style={infoCell}><span style={infoLabel}>Class section average score</span>{s.sectionAverage ?? '—'}</td>
+            <td style={infoCell}><span style={infoLabel}>No. of students in class section</span>{s.sectionSize ?? '—'}</td>
             <td style={infoCell}><span style={infoLabel}>No. of days absent</span>{s.daysAbsent}</td>
+            <td style={infoCell}><span style={infoLabel}>Overall total score</span>{s.overallTotal ?? '—'}</td>
           </tr>
           <tr>
+            <td style={infoCell}><span style={infoLabel}>Class section average score</span>{s.sectionAverage ?? '—'}</td>
             <td style={infoCell}><span style={infoLabel}>Student's average score</span>{s.overallAverage ?? '—'}</td>
             <td style={infoCell}><span style={infoLabel}>Lowest average in class section</span>{s.lowestAverageInSection ?? '—'}</td>
-            <td style={{ ...infoCell, fontWeight: 700, color: REPORT_TEAL }}>
-              {s.promotedToClassName ? `PROMOTED TO ${s.promotedToClassName}` : ''}
-            </td>
           </tr>
           <tr>
             <td style={infoCell}><span style={infoLabel}>Highest average in class section</span>{s.highestAverageInSection ?? '—'}</td>
             <td style={infoCell}><span style={infoLabel}>Overall performance</span>{s.overallPerformance ?? '—'}</td>
-            <td style={infoCell} />
+            <td style={{ ...infoCell, fontWeight: 700, color: REPORT_TEAL }}>
+              {s.promotedToClassName ? `PROMOTED TO ${s.promotedToClassName}` : ''}
+            </td>
           </tr>
         </tbody>
       </table>
@@ -141,7 +137,7 @@ export default function ReportCardFacsimile({ data }: { data: ReportCardData }) 
         <tbody>
           <ReportRow label="Academic adviser's report" value={data.reports.adviser} />
           <ReportRow label="Form master's report" value={data.reports.formMaster} />
-          <ReportRow label="Principal's report" value={data.reports.principal} />
+          <ReportRow label={usesHeadTeacherReport(data.student.className) ? "Head Teacher's report" : "Principal's report"} value={data.reports.principal} />
         </tbody>
       </table>
     </div>
