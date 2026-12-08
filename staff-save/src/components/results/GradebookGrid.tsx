@@ -24,6 +24,7 @@ export default function GradebookGrid({ classId, subjectId, term, role }: {
   const [rows, setRows] = useState<Row[]>([])
   const [loading, setLoading] = useState(true)
   const [submitting, setSubmitting] = useState(false)
+  const [approvingAll, setApprovingAll] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [rowStatus, setRowStatus] = useState<Record<string, 'saving' | 'saved' | 'error'>>({})
   const staffIdRef = useRef<string | null>(null)
@@ -89,7 +90,7 @@ export default function GradebookGrid({ classId, subjectId, term, role }: {
   }
 
   function canEditRow(row: Row) {
-    if (role === 'admin') return !row.existing || row.existing.status !== 'locked'
+    if (role === 'admin') return true
     return !row.existing || row.existing.status === 'draft'
   }
 
@@ -177,6 +178,24 @@ export default function GradebookGrid({ classId, subjectId, term, role }: {
     load()
   }
 
+  async function handleApproveAll() {
+    const submittedIds = rowsRef.current
+      .filter(row => row.existing?.status === 'submitted')
+      .map(row => row.existing!.id)
+    if (submittedIds.length === 0) return
+
+    setApprovingAll(true)
+    setError(null)
+    const { error: err } = await supabase.from('results_entries').update({ status: 'approved' }).in('id', submittedIds)
+    if (err) {
+      setError(err.message)
+      setApprovingAll(false)
+      return
+    }
+    await load()
+    setApprovingAll(false)
+  }
+
   async function handleReject(row: Row) {
     if (!row.existing) return
     const note = prompt('Note for the staff member on why this is being sent back (recorded in edit history):') ?? ''
@@ -189,24 +208,10 @@ export default function GradebookGrid({ classId, subjectId, term, role }: {
     load()
   }
 
-  async function handleLock(row: Row) {
-    if (!row.existing) return
-    const { error: err } = await supabase.from('results_entries').update({ status: 'locked' }).eq('id', row.existing.id)
-    if (err) { alert(err.message); return }
-    load()
-  }
-
-  async function handleUnlock(row: Row) {
-    if (!row.existing) return
-    const reason = prompt('Reason for unlocking (recorded in edit history):') ?? ''
-    const { error: err } = await supabase.rpc('results_unlock_result_entry', { p_id: row.existing.id, p_reason: reason })
-    if (err) { alert(err.message); return }
-    load()
-  }
-
   if (loading) return <div className="text-sm text-stone-400 py-8 text-center">Loading gradebook…</div>
 
   const draftCount = rows.filter(r => r.existing?.status === 'draft').length
+  const submittedCount = rows.filter(r => r.existing?.status === 'submitted').length
 
   return (
     <div className="space-y-4">
@@ -217,6 +222,15 @@ export default function GradebookGrid({ classId, subjectId, term, role }: {
             {cls?.name}{cls?.section ? ` ${cls.section}` : ''} · {cls?.academic_session} · Term {term}
           </p>
         </div>
+        {role === 'admin' && submittedCount > 0 && (
+          <button
+            onClick={handleApproveAll}
+            disabled={approvingAll}
+            className="bg-emerald-600 text-white text-sm px-4 py-2 rounded-lg hover:bg-emerald-700 disabled:opacity-60 transition-colors"
+          >
+            {approvingAll ? 'Approving…' : `Approve All ${submittedCount} Submitted`}
+          </button>
+        )}
       </div>
 
       {/* Mobile cards */}
@@ -244,7 +258,7 @@ export default function GradebookGrid({ classId, subjectId, term, role }: {
                 <span className="font-mono font-semibold text-stone-700">Total: {total || '—'}</span>
                 {grade && <GradeBadge grade={grade.grade} meaning={grade.meaning} />}
               </div>
-              {role === 'admin' && row.existing && <AdminRowActions row={row.existing} onApprove={() => handleApprove(row)} onReject={() => handleReject(row)} onLock={() => handleLock(row)} onUnlock={() => handleUnlock(row)} />}
+              {role === 'admin' && row.existing && <AdminRowActions row={row.existing} onApprove={() => handleApprove(row)} onReject={() => handleReject(row)} />}
             </div>
           )
         })}
@@ -287,7 +301,7 @@ export default function GradebookGrid({ classId, subjectId, term, role }: {
                   </td>
                   {role === 'admin' && (
                     <td className="px-3 py-2">
-                      {row.existing && <AdminRowActions row={row.existing} onApprove={() => handleApprove(row)} onReject={() => handleReject(row)} onLock={() => handleLock(row)} onUnlock={() => handleUnlock(row)} />}
+                      {row.existing && <AdminRowActions row={row.existing} onApprove={() => handleApprove(row)} onReject={() => handleReject(row)} />}
                     </td>
                   )}
                 </tr>
@@ -326,8 +340,8 @@ export function AutoSaveIndicator({ status }: { status: 'saving' | 'saved' | 'er
   return null
 }
 
-export function AdminRowActions({ row, onApprove, onReject, onLock, onUnlock }: {
-  row: ResultEntryRow; onApprove: () => void; onReject: () => void; onLock: () => void; onUnlock: () => void
+export function AdminRowActions({ row, onApprove, onReject }: {
+  row: ResultEntryRow; onApprove: () => void; onReject: () => void
 }) {
   if (row.status === 'submitted') {
     return (
@@ -336,12 +350,6 @@ export function AdminRowActions({ row, onApprove, onReject, onLock, onUnlock }: 
         <button onClick={onReject} className="text-xs text-stone-500 hover:text-stone-700 font-medium">Reject</button>
       </div>
     )
-  }
-  if (row.status === 'approved') {
-    return <button onClick={onLock} className="text-xs text-stone-500 hover:text-stone-700 font-medium">Lock</button>
-  }
-  if (row.status === 'locked') {
-    return <button onClick={onUnlock} className="text-xs text-amber-600 hover:text-amber-800 font-medium">Unlock</button>
   }
   return null
 }

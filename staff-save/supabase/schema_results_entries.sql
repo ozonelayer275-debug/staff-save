@@ -28,7 +28,7 @@ create table if not exists public.results_entries (
   highest_in_class    numeric(5,2),                       -- server-computed cohort stat
   lowest_in_class     numeric(5,2),                       -- server-computed cohort stat
   subject_position    smallint,                           -- server-computed cohort stat
-  status              text not null default 'draft' check (status in ('draft','submitted','approved','locked')),
+  status              text not null default 'draft' check (status in ('draft','submitted','approved')),
   entered_by          uuid references public.staff(id), -- nullable: admin may not have a linked staff profile
   edit_history        jsonb not null default '[]'::jsonb,
   created_at          timestamptz not null default now(),
@@ -69,7 +69,7 @@ create table if not exists public.results_report_cards (
   adviser_report                text,
   form_master_report            text,
   principal_report               text,
-  status                        text not null default 'draft' check (status in ('draft','submitted','approved','locked')),
+  status                        text not null default 'draft' check (status in ('draft','submitted','approved')),
   entered_by                    uuid references public.staff(id),
   edit_history                  jsonb not null default '[]'::jsonb,
   approved_by                   uuid references auth.users(id),
@@ -212,60 +212,6 @@ create policy "staff_update_draft_results_report_cards_for_class" on public.resu
         and ca.results_access_enabled = true
     )
   );
-
--- ─── LOCKING: a real DB stop, not just a UI convention ───────────────────────
--- Blocks writes to a `locked` row (even admin's blanket policy) unless a
--- transaction-local GUC is set, which only the SECURITY DEFINER unlock
--- functions below are allowed to set.
-create or replace function public.trg_results_prevent_locked_edit()
-returns trigger language plpgsql as $$
-begin
-  if old.status = 'locked' and coalesce(current_setting('app.allow_unlock', true), 'false') <> 'true' then
-    raise exception 'Row % is locked; call results_unlock_result_entry()/results_unlock_report_card() to edit it', old.id;
-  end if;
-  return new;
-end;
-$$;
-
-drop trigger if exists results_entries_prevent_locked_edit on public.results_entries;
-create trigger results_entries_prevent_locked_edit
-  before update on public.results_entries
-  for each row execute function public.trg_results_prevent_locked_edit();
-
-drop trigger if exists results_report_cards_prevent_locked_edit on public.results_report_cards;
-create trigger results_report_cards_prevent_locked_edit
-  before update on public.results_report_cards
-  for each row execute function public.trg_results_prevent_locked_edit();
-
-create or replace function public.results_unlock_result_entry(p_id uuid, p_reason text)
-returns void language plpgsql security definer set search_path = public as $$
-begin
-  if not is_school_user() then raise exception 'Admin only'; end if;
-  perform set_config('app.allow_unlock', 'true', true); -- transaction-local
-  update public.results_entries
-    set status = 'approved',
-        edit_history = edit_history || jsonb_build_object(
-          'action', 'unlock', 'by', auth.uid(), 'at', now(), 'reason', p_reason)
-    where id = p_id;
-end;
-$$;
-revoke execute on function public.results_unlock_result_entry(uuid, text) from public;
-grant execute on function public.results_unlock_result_entry(uuid, text) to authenticated;
-
-create or replace function public.results_unlock_report_card(p_id uuid, p_reason text)
-returns void language plpgsql security definer set search_path = public as $$
-begin
-  if not is_school_user() then raise exception 'Admin only'; end if;
-  perform set_config('app.allow_unlock', 'true', true);
-  update public.results_report_cards
-    set status = 'approved',
-        edit_history = edit_history || jsonb_build_object(
-          'action', 'unlock', 'by', auth.uid(), 'at', now(), 'reason', p_reason)
-    where id = p_id;
-end;
-$$;
-revoke execute on function public.results_unlock_report_card(uuid, text) from public;
-grant execute on function public.results_unlock_report_card(uuid, text) to authenticated;
 
 -- ─── COMPUTATION ENGINE ──────────────────────────────────────────────────────
 
@@ -488,10 +434,7 @@ create trigger results_entries_after_write
 -- 1. "Submit for review" is an ordinary staff UPDATE (status: draft -> submitted),
 --    permitted by staff_update_own_draft_results_entries's `with check`. There
 --    is no separate submit RPC.
--- 2. "Approve"/"Lock" are ordinary admin UPDATEs (status -> approved / locked),
+-- 2. "Approve" is an ordinary admin UPDATE (status -> approved),
 --    permitted by the school_user_all_* blanket policies. There is no separate
 --    approve RPC — the after-write trigger recomputes rollups on every write
 --    regardless of which status transition triggered it.
--- 3. Only unlocking requires an RPC (results_unlock_result_entry /
---    results_unlock_report_card), since the locked-row trigger blocks even
---    admin's blanket UPDATE policy.

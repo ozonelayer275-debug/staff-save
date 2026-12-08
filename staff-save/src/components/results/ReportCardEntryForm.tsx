@@ -63,7 +63,7 @@ export default function ReportCardEntryForm({ studentId, classId, academicSessio
     hasLoadedOnceRef.current = true
   }
 
-  const editable = role === 'admin' ? existing?.status !== 'locked' : (!existing || existing.status === 'draft')
+  const editable = role === 'admin' || !existing || existing.status === 'draft'
 
   // Auto-save: any change to attendance/traits/psychomotor/reports schedules
   // a single debounced save (900ms after the last change) for the whole
@@ -124,9 +124,10 @@ export default function ReportCardEntryForm({ studentId, classId, academicSessio
   async function handleApprove() {
     if (!existing) return
     const { data: userData } = await supabase.auth.getUser()
-    await supabase.from('results_report_cards').update({
+    const { error: err } = await supabase.from('results_report_cards').update({
       status: 'approved', approved_by: userData.user?.id, approved_at: new Date().toISOString(),
     }).eq('id', existing.id)
+    if (err) { setError(err.message); return }
     load()
   }
 
@@ -137,20 +138,6 @@ export default function ReportCardEntryForm({ studentId, classId, academicSessio
       status: 'draft',
       edit_history: [...(existing.edit_history ?? []), { action: 'reject', at: new Date().toISOString(), note }],
     }).eq('id', existing.id)
-    load()
-  }
-
-  async function handleLock() {
-    if (!existing) return
-    await supabase.from('results_report_cards').update({ status: 'locked' }).eq('id', existing.id)
-    load()
-  }
-
-  async function handleUnlock() {
-    if (!existing) return
-    const reason = prompt('Reason for unlocking (recorded in edit history):') ?? ''
-    const { error: err } = await supabase.rpc('results_unlock_report_card', { p_id: existing.id, p_reason: reason })
-    if (err) { alert(err.message); return }
     load()
   }
 
@@ -246,14 +233,8 @@ export default function ReportCardEntryForm({ studentId, classId, academicSessio
               <button onClick={handleReject} className="border border-stone-300 text-stone-600 text-sm px-5 py-2.5 rounded-lg hover:bg-stone-50">Reject</button>
             </>
           )}
-          {role === 'admin' && existing?.status === 'approved' && (
-            <button onClick={handleLock} className="border border-stone-300 text-stone-600 text-sm px-5 py-2.5 rounded-lg hover:bg-stone-50">Lock</button>
-          )}
-          {role === 'admin' && existing?.status === 'locked' && (
-            <button onClick={handleUnlock} className="border border-amber-300 text-amber-700 text-sm px-5 py-2.5 rounded-lg hover:bg-amber-50">Unlock</button>
-          )}
           {/* Staff never gets an export/print/download button anywhere, even for their own approved results — view-only on screen. */}
-          {role === 'admin' && (existing?.status === 'approved' || existing?.status === 'locked') && (
+          {role === 'admin' && existing?.status === 'approved' && (
             <button onClick={handleExportPdf} disabled={exporting} className="ml-auto bg-stone-800 text-white text-sm px-5 py-2.5 rounded-lg hover:bg-stone-900 disabled:opacity-60">
               {exporting ? 'Exporting…' : 'Export PDF'}
             </button>

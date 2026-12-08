@@ -29,8 +29,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     .returns<{ status: string }[]>()
     .maybeSingle()
 
-  if (!reportCard || !['approved', 'locked'].includes(reportCard.status)) {
-    return res.status(403).json({ error: 'Only approved or locked report cards can be exported' })
+  if (!reportCard || reportCard.status !== 'approved') {
+    return res.status(403).json({ error: 'Only approved report cards can be exported' })
   }
 
   const { data: student } = await admin

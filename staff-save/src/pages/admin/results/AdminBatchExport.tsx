@@ -21,7 +21,7 @@ export default function AdminBatchExport() {
     supabase
       .from('results_report_cards').select('id', { count: 'exact', head: true })
       .eq('class_id', classId).eq('academic_session', cls.academic_session).eq('term', term)
-      .in('status', ['approved', 'locked'])
+      .eq('status', 'approved')
       .then(({ count }) => setReadyCount(count ?? 0))
   }, [classId, cls, term])
 
@@ -85,8 +85,8 @@ export default function AdminBatchExport() {
 
         <p className="text-sm text-stone-500">
           {readyCount == null ? 'Checking…' : readyCount === 0
-            ? 'No approved or locked report cards for this term yet — nothing to export.'
-            : `${readyCount} approved/locked report card${readyCount === 1 ? '' : 's'} ready to export.`}
+            ? 'No approved report cards for this term yet — nothing to export.'
+            : `${readyCount} approved report card${readyCount === 1 ? '' : 's'} ready to export.`}
         </p>
 
         {error && <p className="text-red-500 text-sm">{error}</p>}

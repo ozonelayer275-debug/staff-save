@@ -57,7 +57,7 @@ export interface UserRoleRow {
 
 export type ResultLevel = 'jss' | 'ss'
 export type Term = '1' | '2' | '3'
-export type ResultStatus = 'draft' | 'submitted' | 'approved' | 'locked'
+export type ResultStatus = 'draft' | 'submitted' | 'approved'
 
 export interface ClassRow {
   id: string

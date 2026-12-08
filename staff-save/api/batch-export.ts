@@ -9,7 +9,7 @@ export const config = { maxDuration: 60 }
 
 // Merged multi-page PDF for a whole class — one file, one report card per
 // student (confirmed decision: not a zip of individual files). Only
-// approved/locked report cards are included; admin-only, server-verified.
+// Approved report cards are included; admin-only, server-verified.
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
 
@@ -32,11 +32,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const { data: reportCards } = await admin
     .from('results_report_cards').select('student_id, status')
     .eq('class_id', classId).eq('academic_session', academicSession).eq('term', term)
-    .in('status', ['approved', 'locked'])
+    .eq('status', 'approved')
     .returns<{ student_id: string; status: string }[]>()
 
   if (!reportCards || reportCards.length === 0) {
-    return res.status(404).json({ error: 'No approved or locked report cards found for this class/term' })
+    return res.status(404).json({ error: 'No approved report cards found for this class/term' })
   }
 
   const proto = (req.headers['x-forwarded-proto'] as string) ?? 'https'

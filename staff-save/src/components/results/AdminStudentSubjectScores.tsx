@@ -82,7 +82,7 @@ export default function AdminStudentSubjectScores({ studentId, classId, academic
   }
 
   function canEditRow(row: Row) {
-    return !row.existing || row.existing.status !== 'locked'
+    return true
   }
 
   // Admin edits auto-save the same way the gradebook does — per-row debounce,
@@ -153,21 +153,6 @@ export default function AdminStudentSubjectScores({ studentId, classId, academic
     load()
   }
 
-  async function handleLock(row: Row) {
-    if (!row.existing) return
-    const { error: err } = await supabase.from('results_entries').update({ status: 'locked' }).eq('id', row.existing.id)
-    if (err) { alert(err.message); return }
-    load()
-  }
-
-  async function handleUnlock(row: Row) {
-    if (!row.existing) return
-    const reason = prompt('Reason for unlocking (recorded in edit history):') ?? ''
-    const { error: err } = await supabase.rpc('results_unlock_result_entry', { p_id: row.existing.id, p_reason: reason })
-    if (err) { alert(err.message); return }
-    load()
-  }
-
   async function handleApproveAll() {
     setApprovingAll(true)
     setError(null)
@@ -223,7 +208,7 @@ export default function AdminStudentSubjectScores({ studentId, classId, academic
                 <span className="font-mono font-semibold text-stone-700">Total: {total || '—'}</span>
                 {grade && <GradeBadge grade={grade.grade} meaning={grade.meaning} />}
               </div>
-              {row.existing && <AdminRowActions row={row.existing} onApprove={() => handleApprove(row)} onReject={() => handleReject(row)} onLock={() => handleLock(row)} onUnlock={() => handleUnlock(row)} />}
+              {row.existing && <AdminRowActions row={row.existing} onApprove={() => handleApprove(row)} onReject={() => handleReject(row)} />}
             </div>
           )
         })}
@@ -268,7 +253,7 @@ export default function AdminStudentSubjectScores({ studentId, classId, academic
                     </div>
                   </td>
                   <td className="px-3 py-2">
-                    {row.existing && <AdminRowActions row={row.existing} onApprove={() => handleApprove(row)} onReject={() => handleReject(row)} onLock={() => handleLock(row)} onUnlock={() => handleUnlock(row)} />}
+                    {row.existing && <AdminRowActions row={row.existing} onApprove={() => handleApprove(row)} onReject={() => handleReject(row)} />}
                   </td>
                 </tr>
               )
