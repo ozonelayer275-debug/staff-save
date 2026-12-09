@@ -22,6 +22,11 @@ export default function AdminClasses() {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [sessionFilter, setSessionFilter] = useState<string>('all')
+  const [rolloverOpen, setRolloverOpen] = useState(false)
+  const [rolloverFrom, setRolloverFrom] = useState('')
+  const [rolloverTo, setRolloverTo] = useState(currentSession())
+  const [rollingOver, setRollingOver] = useState(false)
+  const [rolloverError, setRolloverError] = useState<string | null>(null)
 
   useEffect(() => { fetchClasses() }, [])
 
@@ -73,6 +78,35 @@ export default function AdminClasses() {
     fetchClasses()
   }
 
+  function openRollover() {
+    const sourceSession = sessionFilter !== 'all' ? sessionFilter : sessions[0] ?? ''
+    setRolloverFrom(sourceSession)
+    setRolloverTo(currentSession())
+    setRolloverError(null)
+    setRolloverOpen(true)
+  }
+
+  async function handleRollover(e: React.FormEvent) {
+    e.preventDefault()
+    const from = rolloverFrom.trim()
+    const to = rolloverTo.trim()
+    if (!from || !to) { setRolloverError('Choose the current and new academic sessions.'); return }
+    if (from === to) { setRolloverError('The new session must be different from the current session.'); return }
+    if (!confirm(`Move all ${classes.filter(c => c.academic_session === from).length} class(es), score entries, report cards, and staff assignments from ${from} to ${to}? This cannot be undone automatically.`)) return
+
+    setRollingOver(true)
+    setRolloverError(null)
+    const { error: err } = await supabase.rpc('results_rollover_academic_session', {
+      p_from_session: from,
+      p_to_session: to,
+    })
+    if (err) { setRolloverError(err.message); setRollingOver(false); return }
+    setSessionFilter(to)
+    await fetchClasses()
+    setRolloverOpen(false)
+    setRollingOver(false)
+  }
+
   if (loading) return <div className="text-sm text-stone-400 py-8 text-center">Loading classes…</div>
 
   const sessions = Array.from(new Set(classes.map(c => c.academic_session)))
@@ -92,9 +126,14 @@ export default function AdminClasses() {
             {sessions.map(s => <option key={s} value={s}>{s}</option>)}
           </select>
         </div>
-        <button onClick={openAdd} className="bg-brand-600 text-white text-sm px-4 py-2 rounded-lg hover:bg-brand-700 transition-colors">
-          + Add Class
-        </button>
+        <div className="flex items-center gap-2">
+          <button onClick={openRollover} disabled={sessions.length === 0} className="border border-brand-300 text-brand-700 text-sm px-4 py-2 rounded-lg hover:bg-brand-50 disabled:opacity-40 transition-colors">
+            Change Session
+          </button>
+          <button onClick={openAdd} className="bg-brand-600 text-white text-sm px-4 py-2 rounded-lg hover:bg-brand-700 transition-colors">
+            + Add Class
+          </button>
+        </div>
       </div>
 
       <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -149,6 +188,31 @@ export default function AdminClasses() {
                 <button type="button" onClick={() => setModal(null)} className="flex-1 border border-stone-200 text-stone-600 text-sm py-2.5 rounded-lg hover:bg-stone-50">Cancel</button>
                 <button type="submit" disabled={saving} className="flex-1 bg-brand-600 text-white text-sm py-2.5 rounded-lg hover:bg-brand-700 disabled:opacity-60">
                   {saving ? 'Saving…' : 'Save'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {rolloverOpen && (
+        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
+          <div className="bg-white/90 backdrop-blur-xl border border-white/60 rounded-2xl w-full max-w-md p-6 shadow-2xl">
+            <h3 className="font-semibold text-stone-800">Change Academic Session</h3>
+            <p className="text-sm text-stone-500 mt-1 mb-4">Moves classes, staff assignments, score entries, and report cards into the new session together.</p>
+            <form onSubmit={handleRollover} className="space-y-3">
+              <div>
+                <label className="block text-xs font-medium text-stone-600 mb-1">Current Session</label>
+                <select value={rolloverFrom} onChange={e => setRolloverFrom(e.target.value)} required className="w-full border border-stone-200 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-brand-400">
+                  {sessions.map(session => <option key={session} value={session}>{session} ({classes.filter(c => c.academic_session === session).length} classes)</option>)}
+                </select>
+              </div>
+              <Field label="New Academic Session" value={rolloverTo} onChange={setRolloverTo} required placeholder="e.g. 2026/2027" />
+              {rolloverError && <p className="text-red-500 text-xs">{rolloverError}</p>}
+              <div className="flex gap-2 pt-2">
+                <button type="button" onClick={() => setRolloverOpen(false)} className="flex-1 border border-stone-200 text-stone-600 text-sm py-2.5 rounded-lg hover:bg-stone-50">Cancel</button>
+                <button type="submit" disabled={rollingOver} className="flex-1 bg-brand-600 text-white text-sm py-2.5 rounded-lg hover:bg-brand-700 disabled:opacity-60">
+                  {rollingOver ? 'Changing…' : 'Change Session'}
                 </button>
               </div>
             </form>
