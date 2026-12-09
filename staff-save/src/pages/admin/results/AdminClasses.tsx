@@ -13,6 +13,15 @@ function currentSession() {
 }
 
 type Modal = { type: 'add' } | { type: 'edit'; row: ClassRow } | null
+type SessionChangeScope = 'future' | 'all' | 'selected' | 'date-range'
+
+interface RolloverCard {
+  id: string
+  studentName: string
+  regNo: string
+  term: string
+  createdAt: string
+}
 
 export default function AdminClasses() {
   const [classes, setClasses] = useState<ClassRow[]>([])
@@ -27,6 +36,12 @@ export default function AdminClasses() {
   const [rolloverTo, setRolloverTo] = useState(currentSession())
   const [rollingOver, setRollingOver] = useState(false)
   const [rolloverError, setRolloverError] = useState<string | null>(null)
+  const [rolloverScope, setRolloverScope] = useState<SessionChangeScope>('future')
+  const [rolloverCards, setRolloverCards] = useState<RolloverCard[]>([])
+  const [cardsLoading, setCardsLoading] = useState(false)
+  const [selectedCardIds, setSelectedCardIds] = useState<string[]>([])
+  const [dateFrom, setDateFrom] = useState('')
+  const [dateTo, setDateTo] = useState('')
 
   useEffect(() => { fetchClasses() }, [])
 
@@ -78,12 +93,48 @@ export default function AdminClasses() {
     fetchClasses()
   }
 
-  function openRollover() {
+  async function loadRolloverCards(session: string) {
+    if (!session) { setRolloverCards([]); return }
+    setCardsLoading(true)
+    const { data } = await supabase.from('results_report_cards')
+      .select('id, student_id, term, created_at, students:results_students(first_name, last_name, reg_no_or_bece_no)')
+      .eq('academic_session', session)
+      .order('created_at', { ascending: false })
+    setRolloverCards((data ?? []).map((row: any) => {
+      const student = Array.isArray(row.students) ? row.students[0] : row.students
+      return {
+        id: row.id,
+        studentName: `${student?.first_name ?? 'Unknown'} ${student?.last_name ?? 'student'}`,
+        regNo: student?.reg_no_or_bece_no ?? '—',
+        term: row.term,
+        createdAt: row.created_at,
+      }
+    }))
+    setCardsLoading(false)
+  }
+
+  async function openRollover() {
     const sourceSession = sessionFilter !== 'all' ? sessionFilter : sessions[0] ?? ''
     setRolloverFrom(sourceSession)
     setRolloverTo(currentSession())
     setRolloverError(null)
+    setRolloverScope('future')
+    setSelectedCardIds([])
+    setDateFrom('')
+    setDateTo('')
     setRolloverOpen(true)
+    await loadRolloverCards(sourceSession)
+  }
+
+  function changeRolloverSource(session: string) {
+    setRolloverFrom(session)
+    setSelectedCardIds([])
+    setRolloverError(null)
+    void loadRolloverCards(session)
+  }
+
+  function toggleCard(id: string) {
+    setSelectedCardIds(ids => ids.includes(id) ? ids.filter(cardId => cardId !== id) : [...ids, id])
   }
 
   async function handleRollover(e: React.FormEvent) {
@@ -92,13 +143,27 @@ export default function AdminClasses() {
     const to = rolloverTo.trim()
     if (!from || !to) { setRolloverError('Choose the current and new academic sessions.'); return }
     if (from === to) { setRolloverError('The new session must be different from the current session.'); return }
-    if (!confirm(`Move all ${classes.filter(c => c.academic_session === from).length} class(es), score entries, report cards, and staff assignments from ${from} to ${to}? This cannot be undone automatically.`)) return
+    if (rolloverScope === 'selected' && selectedCardIds.length === 0) { setRolloverError('Select at least one report card.'); return }
+    if (rolloverScope === 'date-range' && (!dateFrom || !dateTo)) { setRolloverError('Choose both dates for the report-card creation range.'); return }
+    if (rolloverScope === 'date-range' && dateFrom > dateTo) { setRolloverError('The start date must be before the end date.'); return }
+
+    const datedCards = rolloverCards.filter(card => card.createdAt.slice(0, 10) >= dateFrom && card.createdAt.slice(0, 10) <= dateTo)
+    if (rolloverScope === 'date-range' && datedCards.length === 0) { setRolloverError('No report cards were created in that date range.'); return }
+    const scopeDescription = rolloverScope === 'future' ? 'future records only'
+      : rolloverScope === 'all' ? 'all existing results and report cards'
+      : rolloverScope === 'selected' ? `${selectedCardIds.length} selected report card(s) and their matching scores`
+      : `${datedCards.length} report card(s) created in the selected date range and their matching scores`
+    if (!confirm(`Change ${classes.filter(c => c.academic_session === from).length} class(es) from ${from} to ${to}, and move ${scopeDescription}? This cannot be undone automatically.`)) return
 
     setRollingOver(true)
     setRolloverError(null)
-    const { error: err } = await supabase.rpc('results_rollover_academic_session', {
+    const { error: err } = await supabase.rpc('results_change_academic_session', {
       p_from_session: from,
       p_to_session: to,
+      p_scope: rolloverScope,
+      p_report_card_ids: rolloverScope === 'selected' ? selectedCardIds : null,
+      p_start_date: rolloverScope === 'date-range' ? dateFrom : null,
+      p_end_date: rolloverScope === 'date-range' ? dateTo : null,
     })
     if (err) { setRolloverError(err.message); setRollingOver(false); return }
     setSessionFilter(to)
@@ -199,15 +264,40 @@ export default function AdminClasses() {
         <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
           <div className="bg-white/90 backdrop-blur-xl border border-white/60 rounded-2xl w-full max-w-md p-6 shadow-2xl">
             <h3 className="font-semibold text-stone-800">Change Academic Session</h3>
-            <p className="text-sm text-stone-500 mt-1 mb-4">Moves classes, staff assignments, score entries, and report cards into the new session together.</p>
+            <p className="text-sm text-stone-500 mt-1 mb-4">Choose exactly which existing report cards should move. Classes and staff assignments always move into the new session so future work uses it.</p>
             <form onSubmit={handleRollover} className="space-y-3">
               <div>
                 <label className="block text-xs font-medium text-stone-600 mb-1">Current Session</label>
-                <select value={rolloverFrom} onChange={e => setRolloverFrom(e.target.value)} required className="w-full border border-stone-200 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-brand-400">
+                <select value={rolloverFrom} onChange={e => changeRolloverSource(e.target.value)} required className="w-full border border-stone-200 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-brand-400">
                   {sessions.map(session => <option key={session} value={session}>{session} ({classes.filter(c => c.academic_session === session).length} classes)</option>)}
                 </select>
               </div>
               <Field label="New Academic Session" value={rolloverTo} onChange={setRolloverTo} required placeholder="e.g. 2026/2027" />
+              <div className="space-y-2">
+                <p className="text-xs font-medium text-stone-600">Existing report cards to move</p>
+                <label className="flex gap-2 text-sm text-stone-700"><input type="radio" name="rollover-scope" checked={rolloverScope === 'future'} onChange={() => setRolloverScope('future')} /> Future records only — keep all existing cards in {rolloverFrom}.</label>
+                <label className="flex gap-2 text-sm text-stone-700"><input type="radio" name="rollover-scope" checked={rolloverScope === 'all'} onChange={() => setRolloverScope('all')} /> All existing cards and scores.</label>
+                <label className="flex gap-2 text-sm text-stone-700"><input type="radio" name="rollover-scope" checked={rolloverScope === 'selected'} onChange={() => setRolloverScope('selected')} /> Choose specific report cards.</label>
+                <label className="flex gap-2 text-sm text-stone-700"><input type="radio" name="rollover-scope" checked={rolloverScope === 'date-range'} onChange={() => setRolloverScope('date-range')} /> Cards created within a date range.</label>
+              </div>
+
+              {rolloverScope === 'date-range' && (
+                <div className="grid grid-cols-2 gap-2">
+                  <Field label="Created from" type="date" value={dateFrom} onChange={setDateFrom} />
+                  <Field label="Created to" type="date" value={dateTo} onChange={setDateTo} />
+                </div>
+              )}
+
+              {rolloverScope === 'selected' && (
+                <div className="rounded-lg border border-stone-200 max-h-48 overflow-y-auto divide-y divide-stone-100">
+                  {cardsLoading ? <p className="p-3 text-xs text-stone-400">Loading report cards…</p> : rolloverCards.length === 0 ? <p className="p-3 text-xs text-stone-400">No report cards in this session.</p> : rolloverCards.map(card => (
+                    <label key={card.id} className="flex items-center gap-2 p-2.5 text-xs text-stone-700 cursor-pointer hover:bg-stone-50">
+                      <input type="checkbox" checked={selectedCardIds.includes(card.id)} onChange={() => toggleCard(card.id)} className="accent-brand-600" />
+                      <span>{card.studentName} · {card.regNo} · Term {card.term} · {card.createdAt.slice(0, 10)}</span>
+                    </label>
+                  ))}
+                </div>
+              )}
               {rolloverError && <p className="text-red-500 text-xs">{rolloverError}</p>}
               <div className="flex gap-2 pt-2">
                 <button type="button" onClick={() => setRolloverOpen(false)} className="flex-1 border border-stone-200 text-stone-600 text-sm py-2.5 rounded-lg hover:bg-stone-50">Cancel</button>

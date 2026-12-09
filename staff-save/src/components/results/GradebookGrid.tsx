@@ -163,9 +163,13 @@ export default function GradebookGrid({ classId, subjectId, term, role }: {
     pending.forEach(id => { if (saveTimers.current[id]) clearTimeout(saveTimers.current[id]) })
     await Promise.all(pending.map(id => saveRow(id)))
 
-    const draftIds = rowsRef.current.filter(r => r.existing?.status === 'draft').map(r => r.existing!.id)
-    if (draftIds.length === 0) { setSubmitting(false); return }
-    const { error: err } = await supabase.from('results_entries').update({ status: 'submitted' }).in('id', draftIds)
+    // Query by the gradebook's exact scope instead of the React snapshot.
+    // This includes a score that was just auto-saved above, before React has
+    // had a chance to refresh rowsRef with its new database id.
+    const { error: err } = await supabase.from('results_entries').update({ status: 'submitted' })
+      .eq('class_id', classId).eq('subject_id', subjectId)
+      .eq('academic_session', cls?.academic_session ?? '').eq('term', term)
+      .eq('status', 'draft')
     if (err) { setError(err.message); setSubmitting(false); return }
     await load()
     setSubmitting(false)
@@ -179,14 +183,13 @@ export default function GradebookGrid({ classId, subjectId, term, role }: {
   }
 
   async function handleApproveAll() {
-    const submittedIds = rowsRef.current
-      .filter(row => row.existing?.status === 'submitted')
-      .map(row => row.existing!.id)
-    if (submittedIds.length === 0) return
-
     setApprovingAll(true)
     setError(null)
-    const { error: err } = await supabase.from('results_entries').update({ status: 'approved' }).in('id', submittedIds)
+    // Admins may approve a draft directly, or a staff-submitted score.
+    const { error: err } = await supabase.from('results_entries').update({ status: 'approved' })
+      .eq('class_id', classId).eq('subject_id', subjectId)
+      .eq('academic_session', cls?.academic_session ?? '').eq('term', term)
+      .in('status', ['draft', 'submitted'])
     if (err) {
       setError(err.message)
       setApprovingAll(false)
@@ -211,7 +214,7 @@ export default function GradebookGrid({ classId, subjectId, term, role }: {
   if (loading) return <div className="text-sm text-stone-400 py-8 text-center">Loading gradebook…</div>
 
   const draftCount = rows.filter(r => r.existing?.status === 'draft').length
-  const submittedCount = rows.filter(r => r.existing?.status === 'submitted').length
+  const reviewableCount = rows.filter(r => r.existing && ['draft', 'submitted'].includes(r.existing.status)).length
 
   return (
     <div className="space-y-4">
@@ -222,13 +225,13 @@ export default function GradebookGrid({ classId, subjectId, term, role }: {
             {cls?.name}{cls?.section ? ` ${cls.section}` : ''} · {cls?.academic_session} · Term {term}
           </p>
         </div>
-        {role === 'admin' && submittedCount > 0 && (
+        {role === 'admin' && reviewableCount > 0 && (
           <button
             onClick={handleApproveAll}
             disabled={approvingAll}
             className="bg-emerald-600 text-white text-sm px-4 py-2 rounded-lg hover:bg-emerald-700 disabled:opacity-60 transition-colors"
           >
-            {approvingAll ? 'Approving…' : `Approve All ${submittedCount} Submitted`}
+            {approvingAll ? 'Approving…' : `Approve All ${reviewableCount} Scores`}
           </button>
         )}
       </div>
@@ -343,6 +346,9 @@ export function AutoSaveIndicator({ status }: { status: 'saving' | 'saved' | 'er
 export function AdminRowActions({ row, onApprove, onReject }: {
   row: ResultEntryRow; onApprove: () => void; onReject: () => void
 }) {
+  if (row.status === 'draft') {
+    return <button onClick={onApprove} className="text-xs bg-emerald-600 text-white px-2.5 py-1 rounded-md hover:bg-emerald-700">Approve</button>
+  }
   if (row.status === 'submitted') {
     return (
       <div className="flex items-center gap-2">

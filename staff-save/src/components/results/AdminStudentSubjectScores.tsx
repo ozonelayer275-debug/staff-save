@@ -156,9 +156,11 @@ export default function AdminStudentSubjectScores({ studentId, classId, academic
   async function handleApproveAll() {
     setApprovingAll(true)
     setError(null)
-    const submittedIds = rowsRef.current.filter(r => r.existing?.status === 'submitted').map(r => r.existing!.id)
-    if (submittedIds.length === 0) { setApprovingAll(false); return }
-    const { error: err } = await supabase.from('results_entries').update({ status: 'approved' }).in('id', submittedIds)
+    const reviewableIds = rowsRef.current
+      .filter(r => r.existing && ['draft', 'submitted'].includes(r.existing.status))
+      .map(r => r.existing!.id)
+    if (reviewableIds.length === 0) { setApprovingAll(false); return }
+    const { error: err } = await supabase.from('results_entries').update({ status: 'approved' }).in('id', reviewableIds)
     if (err) { setError(err.message); setApprovingAll(false); return }
     await load()
     setApprovingAll(false)
@@ -166,19 +168,19 @@ export default function AdminStudentSubjectScores({ studentId, classId, academic
 
   if (loading) return <div className="text-sm text-stone-400 py-8 text-center">Loading subject scores…</div>
 
-  const submittedCount = rows.filter(r => r.existing?.status === 'submitted').length
+  const reviewableCount = rows.filter(r => r.existing && ['draft', 'submitted'].includes(r.existing.status)).length
 
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <p className="font-semibold text-stone-800">Subject Scores</p>
-        {submittedCount > 0 && (
+        {reviewableCount > 0 && (
           <button
             onClick={handleApproveAll}
             disabled={approvingAll}
             className="bg-emerald-600 text-white text-sm px-4 py-2 rounded-lg hover:bg-emerald-700 disabled:opacity-60 transition-colors"
           >
-            {approvingAll ? 'Approving…' : `Approve All ${submittedCount} Submitted`}
+            {approvingAll ? 'Approving…' : `Approve All ${reviewableCount} Scores`}
           </button>
         )}
       </div>
