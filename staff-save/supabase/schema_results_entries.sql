@@ -389,6 +389,57 @@ begin
 end;
 $$;
 
+-- Keep the report-card status in sync with the subjects it summarizes. A
+-- report card is approved only after every subject assigned to the class has
+-- an approved score for the student and term. If an approved score is sent
+-- back to draft, the card returns to draft until the set is complete again.
+create or replace function public.results_sync_report_card_status(
+  p_student_id uuid, p_academic_session text, p_term text)
+returns boolean language plpgsql security definer set search_path = public as $$
+declare
+  v_class_id uuid;
+  v_subject_count integer;
+  v_approved_count integer;
+  v_changed integer;
+begin
+  select class_id into v_class_id
+  from public.results_report_cards
+  where student_id = p_student_id and academic_session = p_academic_session and term = p_term;
+  if v_class_id is null then return false; end if;
+
+  select count(*) into v_subject_count
+  from public.results_class_subjects where class_id = v_class_id;
+  if v_subject_count = 0 then return false; end if;
+
+  select count(*) into v_approved_count
+  from public.results_class_subjects cs
+  join public.results_entries re
+    on re.subject_id = cs.subject_id
+   and re.student_id = p_student_id
+   and re.class_id = v_class_id
+   and re.academic_session = p_academic_session
+   and re.term = p_term
+   and re.status = 'approved'
+  where cs.class_id = v_class_id;
+
+  if v_approved_count = v_subject_count then
+    update public.results_report_cards
+    set status = 'approved',
+        approved_by = coalesce(approved_by, auth.uid()),
+        approved_at = coalesce(approved_at, now())
+    where student_id = p_student_id and academic_session = p_academic_session and term = p_term
+      and status <> 'approved';
+  else
+    update public.results_report_cards
+    set status = 'draft', approved_by = null, approved_at = null
+    where student_id = p_student_id and academic_session = p_academic_session and term = p_term
+      and status = 'approved';
+  end if;
+  get diagnostics v_changed = row_count;
+  return v_changed > 0;
+end;
+$$;
+
 -- Layer B driver: fires after every results_entries write.
 create or replace function public.trg_results_entries_after_write()
 returns trigger language plpgsql security definer set search_path = public as $$
@@ -405,6 +456,11 @@ begin
     perform public.results_recompute_subject_cohort(new.class_id, new.subject_id, new.academic_session, new.term);
   end if;
   perform public.results_recompute_report_card_for(new.student_id, new.academic_session, new.term);
+  if public.results_sync_report_card_status(new.student_id, new.academic_session, new.term) then
+    -- Status participates in class/section summary counts, so refresh once
+    -- after the automatic approval or reset.
+    perform public.results_recompute_report_card_for(new.student_id, new.academic_session, new.term);
+  end if;
   return new;
 end;
 $$;

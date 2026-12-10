@@ -17,8 +17,9 @@ interface Row {
 // one subject x all students). This is one student x all their subjects, so
 // admin can review, edit, and approve everything for a student in one place
 // instead of hunting through each subject's gradebook separately.
-export default function AdminStudentSubjectScores({ studentId, classId, academicSession, term }: {
+export default function AdminStudentSubjectScores({ studentId, classId, academicSession, term, onScoresStatusChanged }: {
   studentId: string; classId: string; academicSession: string; term: Term
+  onScoresStatusChanged?: () => void
 }) {
   const [cls, setCls] = useState<ClassRow | null>(null)
   const [scales, setScales] = useState<GradingScaleRow[]>([])
@@ -138,7 +139,8 @@ export default function AdminStudentSubjectScores({ studentId, classId, academic
     if (!row.existing) return
     const { error: err } = await supabase.from('results_entries').update({ status: 'approved' }).eq('id', row.existing.id)
     if (err) { alert(err.message); return }
-    load()
+    await load()
+    onScoresStatusChanged?.()
   }
 
   async function handleReject(row: Row) {
@@ -150,7 +152,8 @@ export default function AdminStudentSubjectScores({ studentId, classId, academic
       edit_history: [...(row.existing.edit_history ?? []), { action: 'reject', at: new Date().toISOString(), by: userData.user?.id, note }],
     }).eq('id', row.existing.id)
     if (err) { alert(err.message); return }
-    load()
+    await load()
+    onScoresStatusChanged?.()
   }
 
   async function handleApproveAll() {
@@ -163,6 +166,7 @@ export default function AdminStudentSubjectScores({ studentId, classId, academic
     const { error: err } = await supabase.from('results_entries').update({ status: 'approved' }).in('id', reviewableIds)
     if (err) { setError(err.message); setApprovingAll(false); return }
     await load()
+    onScoresStatusChanged?.()
     setApprovingAll(false)
   }
 

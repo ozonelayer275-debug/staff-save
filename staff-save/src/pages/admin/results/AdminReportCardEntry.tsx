@@ -10,6 +10,7 @@ export default function AdminReportCardEntry() {
   const [searchParams, setSearchParams] = useSearchParams()
   const [cls, setCls] = useState<ClassRow | null>(null)
   const [availableSessions, setAvailableSessions] = useState<string[]>([])
+  const [reportCardRefresh, setReportCardRefresh] = useState(0)
   const term = (searchParams.get('term') ?? '1') as Term
 
   useEffect(() => {
@@ -62,9 +63,15 @@ export default function AdminReportCardEntry() {
           </div>
         </div>
       </div>
-      <AdminStudentSubjectScores studentId={studentId} classId={classId} academicSession={academicSession} term={term} />
+      <AdminStudentSubjectScores
+        studentId={studentId}
+        classId={classId}
+        academicSession={academicSession}
+        term={term}
+        onScoresStatusChanged={() => setReportCardRefresh(value => value + 1)}
+      />
       <div className="border-t border-stone-200 pt-4">
-        <ReportCardEntryForm studentId={studentId} classId={classId} academicSession={academicSession} term={term} role="admin" />
+        <ReportCardEntryForm key={`${academicSession}-${term}-${reportCardRefresh}`} studentId={studentId} classId={classId} academicSession={academicSession} term={term} role="admin" />
       </div>
     </div>
   )
