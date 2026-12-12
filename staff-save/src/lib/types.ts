@@ -55,7 +55,8 @@ export interface UserRoleRow {
 
 // ─── Results / report-card module ───────────────────────────────────────────
 
-export type ResultLevel = 'jss' | 'ss'
+export type ResultLevel = 'kg' | 'nursery' | 'primary' | 'jss' | 'ss'
+export type GradingLevel = 'jss' | 'ss'
 export type Term = '1' | '2' | '3'
 export type ResultStatus = 'draft' | 'submitted' | 'approved'
 
@@ -71,7 +72,10 @@ export interface ClassRow {
 export interface SubjectRow {
   id: string
   name: string
-  level: ResultLevel
+  // Legacy single grading group, kept so existing rows remain compatible.
+  level: GradingLevel
+  // One subject can now be assigned to several class groups.
+  levels: ResultLevel[]
   weight: number
   display_order: number
 }
@@ -94,7 +98,7 @@ export interface ClassAssignmentRow {
 
 export interface GradingScaleRow {
   id: string
-  level: ResultLevel
+  level: GradingLevel
   min_score: number
   max_score: number
   grade: string

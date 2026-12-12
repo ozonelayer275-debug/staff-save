@@ -23,7 +23,8 @@ begin
 
   select grade, meaning into new.grade, new.remark
   from public.results_grading_scales
-  where level = v_level and new.total >= min_score and new.total <= max_score
+  where level = case when v_level = 'ss' then 'ss' else 'jss' end
+    and new.total >= min_score and new.total <= max_score
   order by display_order limit 1;
 
   if v_level = 'ss' then

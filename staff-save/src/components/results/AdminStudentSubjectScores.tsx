@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import type { ClassRow, GradingScaleRow, ResultEntryRow, SubjectRow, Term } from '@/lib/types'
+import { gradingLevelFor } from '@/lib/resultLevels'
 import StatusChip from './StatusChip'
 import GradeBadge from './GradeBadge'
 import { AutoSaveIndicator, AdminRowActions, ScoreInput } from './GradebookGrid'
@@ -53,7 +54,7 @@ export default function AdminStudentSubjectScores({ studentId, classId, academic
     setCls(classRow ?? null)
 
     const [{ data: scaleRows }, { data: classSubjects }, { data: entries }] = await Promise.all([
-      classRow ? supabase.from('results_grading_scales').select('*').eq('level', classRow.level).order('display_order') : Promise.resolve({ data: [] as GradingScaleRow[] }),
+      classRow ? supabase.from('results_grading_scales').select('*').eq('level', gradingLevelFor(classRow.level)).order('display_order') : Promise.resolve({ data: [] as GradingScaleRow[] }),
       supabase.from('results_class_subjects').select('subject_id, subjects:results_subjects(*)').eq('class_id', classId),
       supabase.from('results_entries').select('*').eq('student_id', studentId).eq('academic_session', academicSession).eq('term', term),
     ])

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import type { ClassRow, GradingScaleRow, ResultEntryRow, ResultStatus, StudentRow, SubjectRow, Term } from '@/lib/types'
+import { gradingLevelFor } from '@/lib/resultLevels'
 import StatusChip from './StatusChip'
 import GradeBadge from './GradeBadge'
 
@@ -61,7 +62,7 @@ export default function GradebookGrid({ classId, subjectId, term, role }: {
     setSubject(subjectRow ?? null)
 
     if (classRow) {
-      const { data: scaleRows } = await supabase.from('results_grading_scales').select('*').eq('level', classRow.level).order('display_order')
+      const { data: scaleRows } = await supabase.from('results_grading_scales').select('*').eq('level', gradingLevelFor(classRow.level)).order('display_order')
       setScales(scaleRows ?? [])
     }
 

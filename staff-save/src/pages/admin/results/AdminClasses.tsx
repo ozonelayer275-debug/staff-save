@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { supabase } from '@/lib/supabase'
 import type { ClassRow, ResultLevel } from '@/lib/types'
+import { CLASS_LEVELS } from '@/lib/resultLevels'
 
 const EMPTY_FORM = { name: '', level: 'jss' as ResultLevel, section: '', academic_session: currentSession() }
 
@@ -210,7 +211,7 @@ export default function AdminClasses() {
                 <p className="text-xs text-stone-400 mt-0.5">{c.academic_session}</p>
               </div>
               <span className={`text-[11px] px-2 py-0.5 rounded-full font-medium uppercase tracking-wide ${
-                c.level === 'jss' ? 'bg-sky-50 text-sky-700 border border-sky-200' : 'bg-violet-50 text-violet-700 border border-violet-200'
+                c.level === 'ss' ? 'bg-violet-50 text-violet-700 border border-violet-200' : 'bg-sky-50 text-sky-700 border border-sky-200'
               }`}>
                 {c.level}
               </span>
@@ -242,8 +243,11 @@ export default function AdminClasses() {
                   onChange={e => setForm(f => ({ ...f, level: e.target.value as ResultLevel }))}
                   className="w-full border border-stone-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-400"
                 >
-                  <option value="jss">KG / Nursery / Primary / JSS (6-band grading)</option>
-                  <option value="ss">SS (WAEC 9-band grading)</option>
+                  {CLASS_LEVELS.map(level => (
+                    <option key={level.value} value={level.value}>
+                      {level.label}{level.value === 'ss' ? ' (WAEC 9-band grading)' : ' (6-band grading)'}
+                    </option>
+                  ))}
                 </select>
               </div>
               <Field label="Section (optional)" value={form.section} onChange={v => setForm(f => ({ ...f, section: v }))} placeholder="e.g. A" />

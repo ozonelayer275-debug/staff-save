@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import type { ClassRow, ResultLevel, SubjectRow } from '@/lib/types'
+import { CLASS_LEVELS, gradingLevelFor, subjectLevels } from '@/lib/resultLevels'
 
-const EMPTY_FORM = { name: '', level: 'jss' as ResultLevel, weight: '1.0', display_order: '0' }
+const EMPTY_FORM = { name: '', levels: ['jss'] as ResultLevel[], weight: '1.0', display_order: '0' }
 
 type Modal = { type: 'add' } | { type: 'edit'; row: SubjectRow } | null
 
@@ -46,7 +47,7 @@ export default function AdminSubjects() {
   }
 
   function openEdit(row: SubjectRow) {
-    setForm({ name: row.name, level: row.level, weight: String(row.weight), display_order: String(row.display_order) })
+    setForm({ name: row.name, levels: subjectLevels(row), weight: String(row.weight), display_order: String(row.display_order) })
     setError(null)
     setModal({ type: 'edit', row })
   }
@@ -56,9 +57,18 @@ export default function AdminSubjects() {
     setSaving(true)
     setError(null)
 
+    if (form.levels.length === 0) {
+      setError('Select at least one class group for this subject.')
+      setSaving(false)
+      return
+    }
+
     const payload = {
       name: form.name.trim(),
-      level: form.level,
+      // level remains a legacy grading-group column. The new levels array is
+      // what controls which individual class groups may use the subject.
+      level: modal?.type === 'edit' ? modal.row.level : gradingLevelFor(form.levels.includes('ss') && form.levels.length === 1 ? 'ss' : 'jss'),
+      levels: form.levels,
       weight: Number(form.weight) || 1.0,
       display_order: Number(form.display_order) || 0,
     }
@@ -91,11 +101,23 @@ export default function AdminSubjects() {
     load()
   }
 
+  function toggleSubjectLevel(level: ResultLevel) {
+    setForm(current => {
+      const levels = current.levels.includes(level)
+        ? current.levels.filter(item => item !== level)
+        : [...current.levels, level]
+      return { ...current, levels }
+    })
+  }
+
   if (loading) return <div className="text-sm text-stone-400 py-8 text-center">Loading subjects…</div>
 
-  const visibleSubjects = levelFilter === 'all' ? subjects : subjects.filter(s => s.level === levelFilter)
+  const visibleSubjects = levelFilter === 'all' ? subjects : subjects.filter(s => subjectLevels(s).includes(levelFilter))
   const selectedClass = classes.find(c => c.id === selectedClassId)
   const assignedSet = mapping[selectedClassId] ?? new Set<string>()
+  const availableForClass = selectedClass
+    ? subjects.filter(s => subjectLevels(s).includes(selectedClass.level) || assignedSet.has(s.id))
+    : []
 
   return (
     <div className="space-y-6">
@@ -107,8 +129,7 @@ export default function AdminSubjects() {
             <select value={levelFilter} onChange={e => setLevelFilter(e.target.value as 'all' | ResultLevel)}
               className="border border-stone-200 rounded-lg px-2.5 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-brand-400">
               <option value="all">All</option>
-              <option value="jss">KG/Nursery/Primary/JSS</option>
-              <option value="ss">SS</option>
+              {CLASS_LEVELS.map(level => <option key={level.value} value={level.value}>{level.label}</option>)}
             </select>
           </div>
           <button onClick={openAdd} className="bg-brand-600 text-white text-sm px-4 py-2 rounded-lg hover:bg-brand-700 transition-colors">
@@ -120,13 +141,11 @@ export default function AdminSubjects() {
           {visibleSubjects.map(s => (
             <div key={s.id} className="flex items-center justify-between gap-3 px-4 py-3">
               <div className="flex items-center gap-3 min-w-0">
-                <span className={`text-[11px] px-2 py-0.5 rounded-full font-medium uppercase tracking-wide shrink-0 ${
-                  s.level === 'jss' ? 'bg-sky-50 text-sky-700 border border-sky-200' : 'bg-violet-50 text-violet-700 border border-violet-200'
-                }`}>
-                  {s.level}
+                <span className="text-[11px] px-2 py-0.5 rounded-full font-medium uppercase tracking-wide shrink-0 bg-sky-50 text-sky-700 border border-sky-200">
+                  {subjectLevels(s).join(', ')}
                 </span>
                 <p className="text-sm font-medium text-stone-800 truncate">{s.name}</p>
-                {s.level === 'ss' && s.weight !== 1 && (
+                {subjectLevels(s).includes('ss') && s.weight !== 1 && (
                   <span className="text-xs text-stone-400 shrink-0">weight ×{s.weight}</span>
                 )}
               </div>
@@ -153,13 +172,13 @@ export default function AdminSubjects() {
         </div>
         {selectedClass && (
           <div className="bg-white rounded-xl border border-stone-200/80 p-4 grid sm:grid-cols-2 gap-2">
-            {subjects.filter(s => s.level === selectedClass.level).map(s => (
+            {availableForClass.map(s => (
               <label key={s.id} className="flex items-center gap-2.5 text-sm text-stone-700 cursor-pointer">
                 <input type="checkbox" checked={assignedSet.has(s.id)} onChange={() => toggleClassSubject(s.id)} className="accent-brand-600 w-4 h-4" />
                 {s.name}
               </label>
             ))}
-            {subjects.filter(s => s.level === selectedClass.level).length === 0 && (
+            {availableForClass.length === 0 && (
               <p className="text-sm text-stone-400 col-span-full">No {selectedClass.level.toUpperCase()} subjects yet — add some above first.</p>
             )}
           </div>
@@ -173,14 +192,17 @@ export default function AdminSubjects() {
             <form onSubmit={handleSubmit} className="space-y-3">
               <Field label="Subject Name" value={form.name} onChange={v => setForm(f => ({ ...f, name: v }))} required placeholder="e.g. Mathematics" />
               <div>
-                <label className="block text-xs font-medium text-stone-600 mb-1">Level</label>
-                <select value={form.level} onChange={e => setForm(f => ({ ...f, level: e.target.value as ResultLevel }))}
-                  className="w-full border border-stone-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-400">
-                  <option value="jss">KG/Nursery/Primary/JSS</option>
-                  <option value="ss">SS</option>
-                </select>
+                <label className="block text-xs font-medium text-stone-600 mb-2">Class groups</label>
+                <div className="grid grid-cols-2 gap-2 rounded-lg border border-stone-200 p-3">
+                  {CLASS_LEVELS.map(level => (
+                    <label key={level.value} className="flex items-center gap-2 text-sm text-stone-700 cursor-pointer">
+                      <input type="checkbox" checked={form.levels.includes(level.value)} onChange={() => toggleSubjectLevel(level.value)} className="accent-brand-600 w-4 h-4" />
+                      {level.label}
+                    </label>
+                  ))}
+                </div>
               </div>
-              {form.level === 'ss' && (
+              {form.levels.includes('ss') && (
                 <Field label="Weight (for WEIGHTED SCORE)" type="number" value={form.weight} onChange={v => setForm(f => ({ ...f, weight: v }))} placeholder="1.0" />
               )}
               <Field label="Display Order" type="number" value={form.display_order} onChange={v => setForm(f => ({ ...f, display_order: v }))} placeholder="0" />

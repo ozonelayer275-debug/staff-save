@@ -1,6 +1,7 @@
 import type { ResultLevel } from '@/lib/types'
 import type { ReportCardSubjectRow } from './reportCardTypes'
 import { REPORT_TEAL, SUBJECT_TABLE_MIN_ROWS } from './reportCardConstants'
+import { gradingLevelFor } from '@/lib/resultLevels'
 
 interface Column {
   key: string
@@ -26,7 +27,7 @@ function buildColumns(level: ResultLevel): Column[] {
     { key: 'total', label: 'TOTAL (100)', rotated: true, width: '6%', render: r => <strong>{r.total}</strong> },
   ]
 
-  if (level === 'jss') {
+  if (gradingLevelFor(level) === 'jss') {
     return [
       { key: 'subject', label: 'SUBJECT', rotated: false, width: '20%', render: r => r.name },
       ...shared,

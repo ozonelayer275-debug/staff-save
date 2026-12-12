@@ -230,7 +230,8 @@ begin
 
   select grade, meaning into new.grade, new.remark
   from public.results_grading_scales
-  where level = v_level and new.total >= min_score and new.total <= max_score
+  where level = case when v_level = 'ss' then 'ss' else 'jss' end
+    and new.total >= min_score and new.total <= max_score
   order by display_order limit 1;
 
   if v_level = 'ss' then
@@ -354,9 +355,7 @@ begin
 
   update public.results_report_cards
     set class_size = (
-      select count(*) from public.results_report_cards
-      where class_id = v_class_id and academic_session = p_academic_session and term = p_term
-        and status <> 'draft'
+      select count(*) from public.results_students where class_id = v_class_id
     )
     where class_id = v_class_id and academic_session = p_academic_session and term = p_term;
 
@@ -385,6 +384,29 @@ begin
         lowest_average_in_section = section_stats.sec_min
     from section_stats, section_rows
     where rc.id = section_rows.id;
+  end if;
+end;
+$$;
+
+-- Roster counts must not depend on how many report cards have been started or
+-- approved. They represent the actual students currently in each class.
+create or replace function public.results_refresh_report_card_roster_counts(
+  p_class_id uuid, p_academic_session text, p_term text)
+returns void language plpgsql security definer set search_path = public as $$
+declare v_section text;
+begin
+  select section into v_section from public.results_classes where id = p_class_id;
+  update public.results_report_cards rc
+  set class_size = (select count(*) from public.results_students rs where rs.class_id = p_class_id)
+  where rc.class_id = p_class_id and rc.academic_session = p_academic_session and rc.term = p_term;
+  if v_section is not null then
+    update public.results_report_cards rc
+    set section_size = (
+      select count(*) from public.results_students rs
+      join public.results_classes c on c.id = rs.class_id
+      where c.section = v_section
+    )
+    where rc.class_id = p_class_id and rc.academic_session = p_academic_session and rc.term = p_term;
   end if;
 end;
 $$;
@@ -429,11 +451,6 @@ begin
         approved_at = coalesce(approved_at, now())
     where student_id = p_student_id and academic_session = p_academic_session and term = p_term
       and status <> 'approved';
-  else
-    update public.results_report_cards
-    set status = 'draft', approved_by = null, approved_at = null
-    where student_id = p_student_id and academic_session = p_academic_session and term = p_term
-      and status = 'approved';
   end if;
   get diagnostics v_changed = row_count;
   return v_changed > 0;
@@ -456,11 +473,9 @@ begin
     perform public.results_recompute_subject_cohort(new.class_id, new.subject_id, new.academic_session, new.term);
   end if;
   perform public.results_recompute_report_card_for(new.student_id, new.academic_session, new.term);
-  if public.results_sync_report_card_status(new.student_id, new.academic_session, new.term) then
-    -- Status participates in class/section summary counts, so refresh once
-    -- after the automatic approval or reset.
-    perform public.results_recompute_report_card_for(new.student_id, new.academic_session, new.term);
-  end if;
+  perform public.results_sync_report_card_status(new.student_id, new.academic_session, new.term);
+  perform public.results_recompute_report_card_for(new.student_id, new.academic_session, new.term);
+  perform public.results_refresh_report_card_roster_counts(new.class_id, new.academic_session, new.term);
   return new;
 end;
 $$;

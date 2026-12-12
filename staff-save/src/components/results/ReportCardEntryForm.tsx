@@ -20,6 +20,7 @@ export default function ReportCardEntryForm({ studentId, classId, academicSessio
   const [loading, setLoading] = useState(true)
   const [saveStatus, setSaveStatus] = useState<'saving' | 'saved' | 'error' | undefined>(undefined)
   const [error, setError] = useState<string | null>(null)
+  const [pendingSubjects, setPendingSubjects] = useState<{ name: string; status: string | null }[]>([])
   const staffIdRef = useRef<string | null>(null)
   const hasLoadedOnceRef = useRef(false)
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -40,9 +41,14 @@ export default function ReportCardEntryForm({ studentId, classId, academicSessio
       staffIdRef.current = staffRow?.id ?? null
     }
 
-    const { data: rc } = await supabase
+    const [{ data: rc }, { data: classSubjects }, { data: entries }] = await Promise.all([
+      supabase
       .from('results_report_cards').select('*')
-      .eq('student_id', studentId).eq('academic_session', academicSession).eq('term', term).maybeSingle()
+      .eq('student_id', studentId).eq('academic_session', academicSession).eq('term', term).maybeSingle(),
+      supabase.from('results_class_subjects').select('subject_id, subjects:results_subjects(name)').eq('class_id', classId),
+      supabase.from('results_entries').select('subject_id, status').eq('student_id', studentId)
+        .eq('class_id', classId).eq('academic_session', academicSession).eq('term', term),
+    ])
 
     setExisting(rc)
     setAttendance({
@@ -52,6 +58,10 @@ export default function ReportCardEntryForm({ studentId, classId, academicSessio
     })
     setRatings((rc?.affective_traits as Record<string, number>) ?? {})
     setPsychomotor((rc?.psychomotor_skills as Record<string, number>) ?? {})
+    const statusBySubject = new Map((entries ?? []).map((entry: any) => [entry.subject_id, entry.status as string]))
+    setPendingSubjects((classSubjects ?? [])
+      .map((row: any) => ({ name: row.subjects?.name ?? 'Unknown subject', status: statusBySubject.get(row.subject_id) ?? null }))
+      .filter(subject => subject.status !== 'approved'))
     const data = await buildReportCardData(studentId, academicSession, term, supabase)
     setPreview(data)
     const autoHeadTeacherRemark = data && usesHeadTeacherReport(data.student.className)
@@ -138,6 +148,24 @@ export default function ReportCardEntryForm({ studentId, classId, academicSessio
     load()
   }
 
+  async function handleApproveIgnoringMissing() {
+    if (!existing) return
+    const missing = pendingSubjects.map(subject => subject.name).join(', ')
+    if (!confirm(`Approve this report card and ignore these incomplete subjects: ${missing}? You can still return the card to Draft later if needed.`)) return
+    const { data: userData } = await supabase.auth.getUser()
+    const { error: err } = await supabase.from('results_report_cards').update({
+      status: 'approved',
+      approved_by: userData.user?.id,
+      approved_at: new Date().toISOString(),
+      edit_history: [...(existing.edit_history ?? []), {
+        action: 'approve_with_missing_subjects', at: new Date().toISOString(), by: userData.user?.id,
+        missing_subjects: pendingSubjects.map(subject => ({ name: subject.name, status: subject.status ?? 'not entered' })),
+      }],
+    }).eq('id', existing.id)
+    if (err) { setError(err.message); return }
+    load()
+  }
+
   async function handleReject() {
     if (!existing) return
     const note = prompt('Note for the staff member (recorded in edit history):') ?? ''
@@ -191,6 +219,15 @@ export default function ReportCardEntryForm({ studentId, classId, academicSessio
             <StatusChip status={existing?.status ?? null} />
           </div>
         </div>
+
+        {existing?.status === 'draft' && pendingSubjects.length > 0 && (
+          <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+            <p className="font-semibold">Still awaiting {pendingSubjects.length} subject score{pendingSubjects.length === 1 ? '' : 's'}</p>
+            <p className="mt-1 text-xs text-amber-800">
+              {pendingSubjects.map(subject => `${subject.name} (${subject.status ? subject.status.charAt(0).toUpperCase() + subject.status.slice(1) : 'Not entered'})`).join(', ')}
+            </p>
+          </div>
+        )}
 
         <div className="bg-white rounded-xl border border-stone-200/80 p-4 space-y-3">
           <p className="text-xs font-semibold text-stone-500 uppercase tracking-wide">Attendance</p>
@@ -258,6 +295,11 @@ export default function ReportCardEntryForm({ studentId, classId, academicSessio
               <button onClick={handleApprove} className="bg-emerald-600 text-white text-sm px-5 py-2.5 rounded-lg hover:bg-emerald-700">Approve</button>
               <button onClick={handleReject} className="border border-stone-300 text-stone-600 text-sm px-5 py-2.5 rounded-lg hover:bg-stone-50">Reject</button>
             </>
+          )}
+          {role === 'admin' && existing?.status === 'draft' && pendingSubjects.length > 0 && (
+            <button onClick={handleApproveIgnoringMissing} className="bg-amber-600 text-white text-sm px-5 py-2.5 rounded-lg hover:bg-amber-700">
+              Approve & Ignore Missing Subjects
+            </button>
           )}
           {/* Staff never gets an export/print/download button anywhere, even for their own approved results — view-only on screen. */}
           {role === 'admin' && existing?.status === 'approved' && (

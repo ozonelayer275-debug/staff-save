@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import type { ClassRow, GradingScaleRow, ReportCardRow, ResultEntryRow, StudentRow, Term } from './types.js'
 import type { ReportCardData } from '../components/results/reportCardTypes.js'
 import { automaticHeadTeacherRemark, usesHeadTeacherReport } from './headTeacherRemarks.js'
+import { gradingLevelFor } from './resultLevels.js'
 
 // Explicit .returns<T>() overrides throughout this file work around a
 // pre-existing gap in this project's hand-written Database type: the
@@ -43,7 +44,7 @@ export async function buildReportCardData(
   const cls = student.classes
   if (!cls) return null
 
-  const { data: gradingScale } = await supabase.from('results_grading_scales').select('*').eq('level', cls.level).order('display_order')
+  const { data: gradingScale } = await supabase.from('results_grading_scales').select('*').eq('level', gradingLevelFor(cls.level)).order('display_order')
     .returns<GradingScaleRow[]>()
 
   let promotedToClassName: string | null = null

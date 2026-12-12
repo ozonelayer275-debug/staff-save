@@ -19,7 +19,7 @@
 create table if not exists public.results_classes (
   id                uuid primary key default gen_random_uuid(),
   name              text not null,                  -- e.g. 'JSS1', 'SSS1 A'
-  level             text not null check (level in ('jss', 'ss')),
+  level             text not null check (level in ('kg', 'nursery', 'primary', 'jss', 'ss')),
   section           text,                            -- nullable if the school has no sections
   academic_session  text not null,                   -- e.g. '2025/2026'
   created_at        timestamptz not null default now(),
@@ -31,6 +31,7 @@ create table if not exists public.results_subjects (
   id             uuid primary key default gen_random_uuid(),
   name           text not null,
   level          text not null check (level in ('jss', 'ss')),
+  levels         text[] not null default array['jss']::text[] check (levels <@ array['kg', 'nursery', 'primary', 'jss', 'ss']::text[] and cardinality(levels) > 0),
   weight         numeric(4,2) not null default 1.0,   -- SS "weighted score" multiplier; unused for jss
   display_order  smallint not null default 0,
   unique (name, level)
